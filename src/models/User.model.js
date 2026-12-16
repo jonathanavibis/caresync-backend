@@ -31,10 +31,15 @@ const userSchema = new mongoose.Schema(
     },
     authProvider: {
       type: String,
-      enum: ['local', 'google'],
+      enum: ['local', 'google', 'github'],
       default: 'local',
     },
     googleId: {
+      type: String,
+      sparse: true,
+      unique: true,
+    },
+    githubId: {
       type: String,
       sparse: true,
       unique: true,

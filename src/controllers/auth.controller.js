@@ -1,17 +1,39 @@
 import bcrypt from 'bcryptjs';
+import { env } from '../config/env.js';
 import { DoctorProfile, User } from '../models/index.js';
 import {
+  buildGithubAuthorizeUrl,
   clearAuthCookie,
+  createGithubOAuthState,
+  exchangeGithubCodeForProfile,
+  GITHUB_STATE_COOKIE,
   sanitizeUser,
   setAuthCookie,
   signAuthToken,
   validatePasswordStrength,
+  verifyGithubOAuthState,
   verifyGoogleCredential,
 } from '../services/auth.service.js';
 import { AppError } from '../utils/AppError.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 
 const ALLOWED_SIGNUP_ROLES = ['patient', 'operator'];
+
+function getPrimaryClientOrigin() {
+  return (env.clientUrls[0] || 'http://localhost:3000').replace(/\/+$/, '');
+}
+
+function getGithubCallbackUrl() {
+  return (
+    env.githubCallbackUrl || `${getPrimaryClientOrigin()}/api/auth/github/callback`
+  );
+}
+
+function getDashboardRouteByRole(role) {
+  if (role === 'admin') return '/dashboard/admin';
+  if (role === 'operator') return '/dashboard/operator';
+  return '/dashboard/patient';
+}
 
 export const register = asyncHandler(async (req, res) => {
   const { name, email, password, role = 'patient', imageUrl = '' } = req.body || {};
@@ -150,6 +172,88 @@ export const googleLogin = asyncHandler(async (req, res) => {
     user: sanitizeUser(user),
     doctorProfile,
   });
+});
+
+export const githubAuthStart = asyncHandler(async (req, res) => {
+  const redirectParam = typeof req.query.redirect === 'string' ? req.query.redirect : '';
+  const { nonce, stateToken } = createGithubOAuthState(redirectParam);
+
+  res.cookie(GITHUB_STATE_COOKIE, nonce, {
+    httpOnly: true,
+    secure: env.isProd,
+    sameSite: 'lax',
+    path: '/',
+    maxAge: 10 * 60 * 1000,
+  });
+
+  const authorizeUrl = buildGithubAuthorizeUrl(stateToken, getGithubCallbackUrl());
+  res.redirect(authorizeUrl);
+});
+
+export const githubAuthCallback = asyncHandler(async (req, res) => {
+  const clientOrigin = getPrimaryClientOrigin();
+  const { code, state, error } = req.query;
+
+  if (error) {
+    return res.redirect(
+      `${clientOrigin}/login?error=${encodeURIComponent('GitHub login was cancelled')}`
+    );
+  }
+
+  try {
+    const cookieNonce = req.cookies?.[GITHUB_STATE_COOKIE];
+    res.clearCookie(GITHUB_STATE_COOKIE, { path: '/' });
+
+    const redirectPath = verifyGithubOAuthState(state, cookieNonce);
+    const ghProfile = await exchangeGithubCodeForProfile(code, getGithubCallbackUrl());
+
+    let user = await User.findOne({
+      $or: [{ githubId: ghProfile.githubId }, { email: ghProfile.email }],
+    });
+
+    if (!user) {
+      user = await User.create({
+        name: ghProfile.name,
+        email: ghProfile.email,
+        role: 'patient',
+        authProvider: 'github',
+        githubId: ghProfile.githubId,
+        avatarUrl: ghProfile.avatarUrl,
+      });
+    } else {
+      if (!user.isActive) {
+        return res.redirect(
+          `${clientOrigin}/login?error=${encodeURIComponent(
+            'Your account has been suspended. Contact support.'
+          )}`
+        );
+      }
+      let updated = false;
+      if (!user.githubId) {
+        user.githubId = ghProfile.githubId;
+        updated = true;
+      }
+      if (!user.avatarUrl && ghProfile.avatarUrl) {
+        user.avatarUrl = ghProfile.avatarUrl;
+        updated = true;
+      }
+      if (updated) {
+        await user.save();
+      }
+    }
+
+    const token = signAuthToken(user);
+    setAuthCookie(res, token);
+
+    const destination = redirectPath || getDashboardRouteByRole(user.role);
+    return res.redirect(`${clientOrigin}${destination}`);
+  } catch (err) {
+    return res.redirect(
+      `${clientOrigin}/login?error=${encodeURIComponent(
+        err.message || 'GitHub login failed'
+      )}`
+    );
+  }
 });
 
 export const logout = asyncHandler(async (_req, res) => {

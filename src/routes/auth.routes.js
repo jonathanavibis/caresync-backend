@@ -1,6 +1,8 @@
 import { Router } from 'express';
 import {
   getMe,
+  githubAuthCallback,
+  githubAuthStart,
   googleLogin,
   login,
   logout,
@@ -13,6 +15,8 @@ const router = Router();
 router.post('/register', register);
 router.post('/login', login);
 router.post('/google', googleLogin);
+router.get('/github', githubAuthStart);
+router.get('/github/callback', githubAuthCallback);
 router.post('/logout', logout);
 router.get('/me', requireAuth, getMe);
 
