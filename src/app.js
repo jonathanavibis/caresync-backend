@@ -13,7 +13,7 @@ app.set('trust proxy', 1);
 
 const corsOptions = {
   origin(origin, callback) {
-    // Allow same-origin/server-to-server requests (e.g., Next.js rewrites, SSLCommerz IPN, curl)
+    // Allow same-origin/server-to-server requests (e.g., Next.js rewrites, Stripe callbacks, curl)
     if (!origin) {
       return callback(null, true);
     }

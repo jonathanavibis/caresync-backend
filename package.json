@@ -9,7 +9,12 @@
     "start": "node src/server.js",
     "seed": "node src/seed/seed.js"
   },
-  "keywords": ["caresync", "telehealth", "express", "mongoose"],
+  "keywords": [
+    "caresync",
+    "telehealth",
+    "express",
+    "mongoose"
+  ],
   "license": "MIT",
   "dependencies": {
     "@google/genai": "^1.0.0",
@@ -20,6 +25,7 @@
     "express": "^4.21.2",
     "google-auth-library": "^9.15.1",
     "jsonwebtoken": "^9.0.2",
-    "mongoose": "^8.9.5"
+    "mongoose": "^8.9.5",
+    "stripe": "^23.3.0"
   }
 }

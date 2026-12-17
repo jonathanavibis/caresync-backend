@@ -24,12 +24,12 @@ const paymentSchema = new mongoose.Schema(
       unique: true,
       trim: true,
     },
-    valId: {
+    stripeSessionId: {
       type: String,
       default: '',
       trim: true,
     },
-    bankTranId: {
+    paymentIntentId: {
       type: String,
       default: '',
       trim: true,
@@ -52,10 +52,10 @@ const paymentSchema = new mongoose.Schema(
     },
     gatewayMethod: {
       type: String,
-      default: 'SSLCommerz',
+      default: 'Stripe',
       trim: true,
     },
-    rawIpnPayload: {
+    rawGatewayPayload: {
       type: mongoose.Schema.Types.Mixed,
       default: null,
     },
@@ -75,5 +75,6 @@ const paymentSchema = new mongoose.Schema(
 
 paymentSchema.index({ patient: 1, createdAt: -1 });
 paymentSchema.index({ doctor: 1, status: 1, paidAt: -1 });
+paymentSchema.index({ stripeSessionId: 1 });
 
 export const Payment = mongoose.models.Payment || mongoose.model('Payment', paymentSchema);
