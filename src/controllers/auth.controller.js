@@ -1,5 +1,5 @@
 import bcrypt from 'bcryptjs';
-import { env } from '../config/env.js';
+import { env, isAllowedClientOrigin } from '../config/env.js';
 import { DoctorProfile, User } from '../models/index.js';
 import {
   buildGithubAuthorizeUrl,
@@ -19,14 +19,32 @@ import { asyncHandler } from '../utils/asyncHandler.js';
 
 const ALLOWED_SIGNUP_ROLES = ['patient', 'operator'];
 
-function getPrimaryClientOrigin() {
-  return (env.clientUrls[0] || 'http://localhost:3000').replace(/\/+$/, '');
+function getPrimaryClientOrigin(req) {
+  const referer = req?.headers?.referer;
+  if (referer) {
+    try {
+      const refOrigin = new URL(referer).origin;
+      if (isAllowedClientOrigin(refOrigin)) return refOrigin;
+    } catch {
+      // ignore invalid referer
+    }
+  }
+  const forwardedHost = req?.headers?.['x-forwarded-host'];
+  const forwardedProto = req?.headers?.['x-forwarded-proto'] || 'https';
+  if (forwardedHost && !forwardedHost.includes('caresync-backend')) {
+    const candidate = `${forwardedProto}://${forwardedHost}`;
+    if (isAllowedClientOrigin(candidate)) return candidate;
+  }
+  return env.isProd
+    ? 'https://caresync-liveside.vercel.app'
+    : (env.clientUrls[0] || 'http://localhost:3000').replace(/\/+$/, '');
 }
 
-function getGithubCallbackUrl() {
-  return (
-    env.githubCallbackUrl || `${getPrimaryClientOrigin()}/api/auth/github/callback`
-  );
+function getGithubCallbackUrl(req) {
+  if (env.githubCallbackUrl && !env.isProd) {
+    return env.githubCallbackUrl;
+  }
+  return `${getPrimaryClientOrigin(req)}/api/auth/github/callback`;
 }
 
 function getDashboardRouteByRole(role) {
@@ -186,12 +204,12 @@ export const githubAuthStart = asyncHandler(async (req, res) => {
     maxAge: 10 * 60 * 1000,
   });
 
-  const authorizeUrl = buildGithubAuthorizeUrl(stateToken, getGithubCallbackUrl());
+  const authorizeUrl = buildGithubAuthorizeUrl(stateToken, getGithubCallbackUrl(req));
   res.redirect(authorizeUrl);
 });
 
 export const githubAuthCallback = asyncHandler(async (req, res) => {
-  const clientOrigin = getPrimaryClientOrigin();
+  const clientOrigin = getPrimaryClientOrigin(req);
   const { code, state, error } = req.query;
 
   if (error) {
@@ -205,7 +223,7 @@ export const githubAuthCallback = asyncHandler(async (req, res) => {
     res.clearCookie(GITHUB_STATE_COOKIE, { path: '/' });
 
     const redirectPath = verifyGithubOAuthState(state, cookieNonce);
-    const ghProfile = await exchangeGithubCodeForProfile(code, getGithubCallbackUrl());
+    const ghProfile = await exchangeGithubCodeForProfile(code, getGithubCallbackUrl(req));
 
     let user = await User.findOne({
       $or: [{ githubId: ghProfile.githubId }, { email: ghProfile.email }],

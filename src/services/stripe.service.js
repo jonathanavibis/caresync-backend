@@ -1,5 +1,5 @@
 import Stripe from 'stripe';
-import { env } from '../config/env.js';
+import { env, isAllowedClientOrigin } from '../config/env.js';
 import { AppError } from '../utils/AppError.js';
 
 let stripeInstance = null;
@@ -19,7 +19,7 @@ export function getStripeClient() {
  */
 export function resolveClientOrigin(req) {
   const originHeader = req.headers.origin;
-  if (originHeader && (env.clientUrls.includes(originHeader) || originHeader.startsWith('http://localhost:'))) {
+  if (originHeader && isAllowedClientOrigin(originHeader)) {
     return originHeader.replace(/\/+$/, '');
   }
   const forwardedHost = req.headers['x-forwarded-host'];
@@ -27,7 +27,7 @@ export function resolveClientOrigin(req) {
   if (forwardedHost && !forwardedHost.includes('caresync-backend')) {
     return `${forwardedProto}://${forwardedHost}`.replace(/\/+$/, '');
   }
-  return (env.clientUrls[0] || 'http://localhost:3000').replace(/\/+$/, '');
+  return (env.clientUrls[0] || 'https://caresync-liveside.vercel.app').replace(/\/+$/, '');
 }
 
 /**

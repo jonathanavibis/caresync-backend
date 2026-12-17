@@ -2,13 +2,30 @@ import dotenv from 'dotenv';
 
 dotenv.config();
 
+const DEFAULT_ORIGINS = [
+  'http://localhost:3000',
+  'https://caresync-liveside.vercel.app',
+];
+
 const parseClientUrls = () => {
-  const raw = process.env.CLIENT_URL || 'http://localhost:3000';
-  return raw
+  const raw = process.env.CLIENT_URL || '';
+  const fromEnv = raw
     .split(',')
-    .map((origin) => origin.trim())
+    .map((origin) => origin.trim().replace(/\/+$/, ''))
     .filter(Boolean);
+
+  return Array.from(new Set([...fromEnv, ...DEFAULT_ORIGINS]));
 };
+
+export function isAllowedClientOrigin(origin) {
+  if (!origin) return true;
+  const normalized = origin.replace(/\/+$/, '');
+  if (env.clientUrls.includes(normalized)) return true;
+  if (/^https:\/\/caresync-liveside(-[a-z0-9-]+)?\.vercel\.app$/i.test(normalized)) {
+    return true;
+  }
+  return false;
+}
 
 export const env = {
   port: Number(process.env.PORT) || 5000,

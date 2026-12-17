@@ -1,7 +1,7 @@
 import express from 'express';
 import cors from 'cors';
 import cookieParser from 'cookie-parser';
-import { env } from './config/env.js';
+import { env, isAllowedClientOrigin } from './config/env.js';
 import { connectDB } from './config/db.js';
 import apiRoutes from './routes/index.js';
 import { errorHandler, notFoundHandler } from './middlewares/error.middleware.js';
@@ -13,11 +13,7 @@ app.set('trust proxy', 1);
 
 const corsOptions = {
   origin(origin, callback) {
-    // Allow same-origin/server-to-server requests (e.g., Next.js rewrites, Stripe callbacks, curl)
-    if (!origin) {
-      return callback(null, true);
-    }
-    if (env.clientUrls.includes(origin)) {
+    if (isAllowedClientOrigin(origin)) {
       return callback(null, true);
     }
     return callback(new AppError(`Origin ${origin} is not allowed by CORS`, 403));
