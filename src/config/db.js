@@ -29,7 +29,9 @@ export async function connectDB() {
       dbName: env.mongoDbName,
       bufferCommands: false,
       maxPoolSize: 10,
-      serverSelectionTimeoutMS: 10000,
+      serverSelectionTimeoutMS: 15000,
+      connectTimeoutMS: 15000,
+      family: 4,
     };
 
     cache.promise = mongoose
