@@ -17,6 +17,7 @@ export const env = {
   mongoUri: process.env.MONGODB_URI || '',
   mongoDbName: process.env.MONGODB_DB_NAME || 'caresync',
   clientUrls: parseClientUrls(),
+  serverUrl: (process.env.SERVER_URL || 'https://caresync-backend-one.vercel.app').replace(/\/+$/, ''),
   jwtSecret: process.env.JWT_SECRET || '',
   jwtExpiresIn: process.env.JWT_EXPIRES_IN || '7d',
   googleClientId: process.env.GOOGLE_CLIENT_ID || '',
