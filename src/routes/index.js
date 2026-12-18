@@ -7,7 +7,9 @@ import doctorRoutes from './doctor.routes.js';
 import slotRoutes from './slot.routes.js';
 import appointmentRoutes from './appointment.routes.js';
 import paymentRoutes from './payment.routes.js';
+import reviewRoutes from './review.routes.js';
 import ticketRoutes from './ticket.routes.js';
+import analyticsRoutes from './analytics.routes.js';
 
 const router = Router();
 
@@ -19,6 +21,8 @@ router.use('/doctors', doctorRoutes);
 router.use('/slots', slotRoutes);
 router.use('/appointments', appointmentRoutes);
 router.use('/payments', paymentRoutes);
+router.use('/reviews', reviewRoutes);
 router.use('/tickets', ticketRoutes);
+router.use('/analytics', analyticsRoutes);
 
 export default router;
