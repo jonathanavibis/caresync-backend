@@ -11,11 +11,14 @@ import { requireRole } from '../middlewares/role.middleware.js';
 
 const router = Router();
 
+// All /api/slots endpoints require JWT authentication
+router.use(requireAuth);
+
 router.get('/doctor/:doctorId', getDoctorPublicSlots);
 
-router.get('/mine', requireAuth, requireRole('operator'), getMySlots);
-router.post('/', requireAuth, requireRole('operator'), createSlot);
-router.patch('/:id', requireAuth, requireRole('operator'), updateSlot);
-router.delete('/:id', requireAuth, requireRole('operator'), deleteSlot);
+router.get('/mine', requireRole('operator'), getMySlots);
+router.post('/', requireRole('operator'), createSlot);
+router.patch('/:id', requireRole('operator'), updateSlot);
+router.delete('/:id', requireRole('operator'), deleteSlot);
 
 export default router;

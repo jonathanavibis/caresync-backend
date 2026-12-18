@@ -11,6 +11,8 @@ import reviewRoutes from './review.routes.js';
 import ticketRoutes from './ticket.routes.js';
 import analyticsRoutes from './analytics.routes.js';
 import membershipRoutes from './membership.routes.js';
+import adminRoutes from './admin.routes.js';
+import aiRoutes from './ai.routes.js';
 
 const router = Router();
 
@@ -26,5 +28,7 @@ router.use('/reviews', reviewRoutes);
 router.use('/tickets', ticketRoutes);
 router.use('/analytics', analyticsRoutes);
 router.use('/memberships', membershipRoutes);
+router.use('/admin', adminRoutes);
+router.use('/ai', aiRoutes);
 
 export default router;
