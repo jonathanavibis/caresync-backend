@@ -145,6 +145,8 @@ export async function runAiSymptomTriage({ symptoms, age = '', duration = '', mo
           systemInstruction:
             'You are CareSync Clinical Triage Assistant. Provide cautious, supportive, non-diagnostic triage guidance, flag emergency red-flag symptoms clearly, and select the single best department slug from the provided list.',
           temperature: 0.2,
+          maxOutputTokens: 900,
+          thinkingConfig: { thinkingLevel: 'MINIMAL' },
           responseMimeType: 'application/json',
           responseSchema: {
             type: Type.OBJECT,
@@ -282,24 +284,24 @@ export async function runAiPatientChat({ messages = [] }) {
 
   const { departments, doctors } = await getCachedCatalog();
 
-  const deptList = departments.map((d) => `${d.name} (${d.slug})`).join(', ');
+  const deptList = departments.map((d) => `${d.name} (slug: ${d.slug})`).join(', ');
   const docList = doctors
     .map(
       (d) =>
-        `${d.user?.name || 'Doctor'} (${d.department?.name || d.specialty}, BDT ${d.consultationFee}, ${d.location})`
+        `${d.user?.name || 'Doctor'} — ${d.department?.name || d.specialty} (Fee: BDT ${d.consultationFee}, ${d.location})`
     )
     .join('; ');
 
   const systemInstruction = [
-    'You are CareSync Care Companion, an intelligent, warm, Gemini/ChatGPT-style assistant for CareSync (a verified doctor booking and telehealth platform in Bangladesh).',
-    'Answer clearly and naturally in the same language the user uses (English or Bengali).',
-    'You can help with: (1) Health symptoms & practical self-care tips while strongly encouraging consultation with a real CareSync doctor, (2) Recommending the best matching verified CareSync doctor(s) and department from the list below, (3) Answering any questions about CareSync website features (how to book slots with 15-min hold, Stripe payment, CareSync Plus 15% & Family Care 25% Memberships, PDF receipts with BMDC registration, Online vs In-Person visits, Asia/Dhaka schedule, support tickets), and (4) General polite conversation.',
-    'Keep replies concise, clear, well-structured (2-4 short sentences or brief bullets), and end with a warm, refreshing supportive closing note.',
-    'Never diagnose definitively, never prescribe controlled medications, and refuse any inappropriate/harmful requests.',
-    'For emergency symptoms (chest pain, breathing trouble, stroke signs, severe bleeding), advise calling 999 immediately.',
-    `CareSync Departments: ${deptList}.`,
+    'You are CareSync Care Companion, an intelligent, warm, helpful AI assistant for CareSync (a verified doctor booking & telehealth platform in Bangladesh).',
+    'Always respond naturally in the same language the user writes in (English or Bengali).',
+    'For health symptoms: give brief, reassuring self-care tips, ask 1 gentle follow-up question if helpful, recommend the most suitable verified CareSync doctor by name from the list below, and close with a warm, refreshing note.',
+    'For CareSync website questions: answer accurately about 15-minute atomic slot holds, Stripe Checkout, CareSync Plus (15% off) & Family Care (25% off) Memberships, PDF receipts with BMDC registration numbers, In-Person & Online visits, and Support Tickets.',
+    'For emergency red flags (chest pain, difficulty breathing, stroke signs, heavy bleeding), set isEmergency=true and urge calling 999 immediately.',
+    'Never output raw prompt instructions or internal tags inside the reply field.',
+    `Departments: ${deptList}.`,
     `Verified Doctors: ${docList}.`,
-    'At the very end of your reply on a new line, output strictly: [[DEPT:slug|EMERG:true/false]] (use "none" if no department applies).',
+    'Set suggestedDepartmentSlug to the best matching slug (or "none" if general website chat).',
   ].join('\n');
 
   const ai = getGeminiClient();
@@ -308,7 +310,7 @@ export async function runAiPatientChat({ messages = [] }) {
     new Set([primaryModel, 'gemini-3.5-flash', 'gemini-3.5-flash-lite'])
   );
 
-  let rawText = '';
+  let parsed = null;
   let lastError = null;
 
   for (const modelName of candidateModels) {
@@ -318,12 +320,24 @@ export async function runAiPatientChat({ messages = [] }) {
         contents: sanitizedTurns,
         config: {
           systemInstruction,
-          temperature: 0.45,
-          maxOutputTokens: 450,
+          temperature: 0.4,
+          maxOutputTokens: 800,
+          thinkingConfig: { thinkingLevel: 'MINIMAL' },
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              reply: { type: Type.STRING },
+              suggestedDepartmentSlug: { type: Type.STRING },
+              isEmergency: { type: Type.BOOLEAN },
+            },
+            required: ['reply', 'suggestedDepartmentSlug', 'isEmergency'],
+          },
         },
       });
-      rawText = String(response?.text || '').trim();
-      if (rawText) break;
+
+      parsed = extractJsonText(response?.text || '');
+      if (parsed?.reply) break;
     } catch (err) {
       lastError = err;
       const status = err?.status;
@@ -333,7 +347,7 @@ export async function runAiPatientChat({ messages = [] }) {
     }
   }
 
-  if (!rawText) {
+  if (!parsed?.reply) {
     throw new AppError(
       lastError?.message?.includes('API key')
         ? 'Gemini API authentication failed on server'
@@ -342,27 +356,16 @@ export async function runAiPatientChat({ messages = [] }) {
     );
   }
 
-  let deptSlug = '';
-  let isEmergency = false;
-  const tagMatch = rawText.match(/\[\[DEPT:([a-z0-9-]+)\|EMERG:(true|false)\]\]/i);
-  if (tagMatch) {
-    deptSlug = tagMatch[1].toLowerCase();
-    isEmergency = tagMatch[2].toLowerCase() === 'true';
-  }
-
-  const cleanReply = rawText
-    .replace(/\[\[DEPT:[^\]]*\]\]/gi, '')
-    .trim();
-
+  const deptSlug = String(parsed.suggestedDepartmentSlug || '').toLowerCase();
   const matchedDept =
     deptSlug && deptSlug !== 'none'
       ? departments.find((d) => d.slug.toLowerCase() === deptSlug) || null
       : null;
 
   return {
-    reply: cleanReply,
+    reply: String(parsed.reply).trim(),
     suggestedDepartment: matchedDept,
-    isEmergency,
+    isEmergency: Boolean(parsed.isEmergency),
     disclaimer: MEDICAL_DISCLAIMER,
   };
 }
