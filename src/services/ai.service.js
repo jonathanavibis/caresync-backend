@@ -4,6 +4,11 @@ import { Department, DoctorProfile } from '../models/index.js';
 import { AppError } from '../utils/AppError.js';
 
 let aiClient = null;
+let catalogCache = {
+  expiresAt: 0,
+  departments: [],
+  doctors: [],
+};
 
 function getGeminiClient() {
   if (!env.geminiApiKey) {
@@ -18,11 +23,62 @@ function getGeminiClient() {
   return aiClient;
 }
 
+async function getCachedCatalog() {
+  const now = Date.now();
+  if (catalogCache.expiresAt > now && catalogCache.departments.length > 0) {
+    return catalogCache;
+  }
+
+  const [departments, doctors] = await Promise.all([
+    Department.find({ isActive: true })
+      .select('name slug description clinicLocation')
+      .lean(),
+    DoctorProfile.find({ verificationStatus: 'Verified' })
+      .populate('user', 'name')
+      .populate('department', 'name slug')
+      .select('specialty consultationFee location clinicName user department')
+      .sort({ isFeatured: -1, ratingAverage: -1 })
+      .limit(12)
+      .lean(),
+  ]);
+
+  catalogCache = {
+    expiresAt: now + 3 * 60 * 1000,
+    departments,
+    doctors,
+  };
+
+  return catalogCache;
+}
+
 const MEDICAL_DISCLAIMER =
   'Medical Disclaimer: CareSync AI provides informational symptom triage and specialist routing only. It is not a medical diagnosis, prescription, or substitute for professional clinical examination.';
 
 const EMERGENCY_ADVICE_DEFAULT =
   'If you experience chest pain, severe shortness of breath, sudden weakness or slurred speech, uncontrolled bleeding, or loss of consciousness, call 999 or visit the nearest hospital emergency department immediately.';
+
+// Word-boundary profanity / abuse filter (English & Bengali/Banglish)
+const ABUSE_PATTERNS = [
+  /\b(fuck|fucking|fucker|shit|bitch|asshole|bastard|dick|pussy|cunt|whore|slut|motherfucker|retard|idiot|stupid\s+bot|dumb\s+ass)\b/i,
+  /\b(madarchod|magir|khanki|choda|chodna|bokachoda|baal|haramjada|harami|shala|kuttar\s*baccha|kutta|gandu|randi|bhosdike)\b/i,
+  /(মাগি|খানকি|মাদারচোদ|বাল|হারামজাদা|কুত্তার\s*বাচ্চা|চোদা|বোকাচোদা|শালা)/i,
+];
+
+const SELF_HARM_PATTERNS = [
+  /\b(suicide|kill\s*myself|end\s*my\s*life|want\s*to\s*die|self[\s-]*harm|cut\s*myself)\b/i,
+  /(আত্মহত্যা|মরে\s*যেতে\s*চাই|নিজেকে\s*শেষ)/i,
+];
+
+function checkMessageSafety(text) {
+  const input = String(text || '');
+  if (SELF_HARM_PATTERNS.some((rx) => rx.test(input))) {
+    return { status: 'crisis' };
+  }
+  if (ABUSE_PATTERNS.some((rx) => rx.test(input))) {
+    return { status: 'abusive' };
+  }
+  return { status: 'ok' };
+}
 
 function extractJsonText(rawText) {
   const cleaned = String(rawText || '')
@@ -41,9 +97,15 @@ export async function runAiSymptomTriage({ symptoms, age = '', duration = '', mo
     throw new AppError('Please describe your symptoms in at least a few words.', 400);
   }
 
-  const departments = await Department.find({ isActive: true })
-    .select('name slug description clinicLocation')
-    .lean();
+  const safety = checkMessageSafety(symptoms);
+  if (safety.status === 'abusive') {
+    throw new AppError(
+      'Please keep your message respectful. CareSync AI does not accept abusive or inappropriate language.',
+      400
+    );
+  }
+
+  const { departments } = await getCachedCatalog();
 
   if (departments.length === 0) {
     throw new AppError('No active medical departments are available for routing.', 503);
@@ -141,7 +203,6 @@ export async function runAiSymptomTriage({ symptoms, age = '', duration = '', mo
     departments.find((d) => d.slug === 'internal-medicine') ||
     departments[0];
 
-  // Fetch real verified doctors from MongoDB matching the suggested department
   let suggestedDoctors = await DoctorProfile.find({
     verificationStatus: 'Verified',
     department: matchedDept._id,
@@ -178,7 +239,7 @@ export async function runAiSymptomTriage({ symptoms, age = '', duration = '', mo
 }
 
 /**
- * Runs a multi-turn conversational patient chat powered by Gemini AI.
+ * Runs a fast, moderated multi-turn conversational patient chat powered by Gemini AI.
  */
 export async function runAiPatientChat({ messages = [] }) {
   if (!Array.isArray(messages) || messages.length === 0) {
@@ -186,44 +247,60 @@ export async function runAiPatientChat({ messages = [] }) {
   }
 
   const sanitizedTurns = messages
-    .slice(-12)
-    .filter((m) => m && (m.role === 'user' || m.role === 'assistant') && String(m.content || '').trim())
+    .slice(-10)
+    .filter(
+      (m) => m && (m.role === 'user' || m.role === 'assistant') && String(m.content || '').trim()
+    )
     .map((m) => ({
       role: m.role === 'assistant' ? 'model' : 'user',
-      parts: [{ text: String(m.content).trim().slice(0, 1200) }],
+      parts: [{ text: String(m.content).trim().slice(0, 1000) }],
     }));
 
   if (sanitizedTurns.length === 0 || sanitizedTurns[sanitizedTurns.length - 1].role !== 'user') {
     throw new AppError('Latest message must be from the user.', 400);
   }
 
-  const [departments, doctors] = await Promise.all([
-    Department.find({ isActive: true }).select('name slug').lean(),
-    DoctorProfile.find({ verificationStatus: 'Verified' })
-      .populate('user', 'name')
-      .populate('department', 'name slug')
-      .select('specialty consultationFee location user department')
-      .limit(10)
-      .lean(),
-  ]);
+  const latestUserText = sanitizedTurns[sanitizedTurns.length - 1].parts[0].text;
+  const safety = checkMessageSafety(latestUserText);
+
+  if (safety.status === 'abusive') {
+    throw new AppError(
+      'Please keep our conversation respectful. CareSync AI cannot process abusive or offensive language.',
+      400
+    );
+  }
+
+  if (safety.status === 'crisis') {
+    return {
+      reply:
+        'I hear that you are going through a very difficult moment, and your safety matters most. Please call 999 immediately or contact Kaan Pete Roi helpline (+880 1779-554391) or speak with a trusted person or doctor right away.',
+      suggestedDepartment: null,
+      isEmergency: true,
+      disclaimer: MEDICAL_DISCLAIMER,
+    };
+  }
+
+  const { departments, doctors } = await getCachedCatalog();
 
   const deptList = departments.map((d) => `${d.name} (${d.slug})`).join(', ');
   const docList = doctors
     .map(
       (d) =>
-        `${d.user?.name || 'Doctor'} — ${d.department?.name || d.specialty} (BDT ${d.consultationFee}, ${d.location})`
+        `${d.user?.name || 'Doctor'} (${d.department?.name || d.specialty}, BDT ${d.consultationFee}, ${d.location})`
     )
     .join('; ');
 
   const systemInstruction = [
-    'You are CareSync Care Companion, a warm, empathetic, clinically cautious AI health assistant having a natural back-and-forth conversation with a patient.',
-    'Respond in the same language the patient uses (English or Bengali).',
-    'Ask 1-2 gentle clarifying questions when helpful, explain non-diagnostic possibilities clearly, and never prescribe controlled drugs.',
-    'If the patient describes emergency red flags (chest pain, difficulty breathing, stroke signs, heavy bleeding, unconsciousness), urge them to call 999 or visit an ER immediately.',
-    `Available CareSync departments: ${deptList}.`,
-    `Available verified CareSync doctors: ${docList}.`,
-    'Keep replies concise (2-4 short sentences) and practical, and when appropriate mention the best CareSync department slug so the patient can browse doctors.',
-  ].join(' ');
+    'You are CareSync Care Companion, an intelligent, warm, Gemini/ChatGPT-style assistant for CareSync (a verified doctor booking and telehealth platform in Bangladesh).',
+    'Answer clearly and naturally in the same language the user uses (English or Bengali).',
+    'You can help with: (1) Health symptoms & practical self-care tips while strongly encouraging consultation with a real CareSync doctor, (2) Recommending the best matching verified CareSync doctor(s) and department from the list below, (3) Answering any questions about CareSync website features (how to book slots with 15-min hold, Stripe payment, CareSync Plus 15% & Family Care 25% Memberships, PDF receipts with BMDC registration, Online vs In-Person visits, Asia/Dhaka schedule, support tickets), and (4) General polite conversation.',
+    'Keep replies concise, clear, well-structured (2-4 short sentences or brief bullets), and end with a warm, refreshing supportive closing note.',
+    'Never diagnose definitively, never prescribe controlled medications, and refuse any inappropriate/harmful requests.',
+    'For emergency symptoms (chest pain, breathing trouble, stroke signs, severe bleeding), advise calling 999 immediately.',
+    `CareSync Departments: ${deptList}.`,
+    `Verified Doctors: ${docList}.`,
+    'At the very end of your reply on a new line, output strictly: [[DEPT:slug|EMERG:true/false]] (use "none" if no department applies).',
+  ].join('\n');
 
   const ai = getGeminiClient();
   const primaryModel = env.geminiModel || 'gemini-3.5-flash-lite';
@@ -231,7 +308,7 @@ export async function runAiPatientChat({ messages = [] }) {
     new Set([primaryModel, 'gemini-3.5-flash', 'gemini-3.5-flash-lite'])
   );
 
-  let parsed = null;
+  let rawText = '';
   let lastError = null;
 
   for (const modelName of candidateModels) {
@@ -241,22 +318,12 @@ export async function runAiPatientChat({ messages = [] }) {
         contents: sanitizedTurns,
         config: {
           systemInstruction,
-          temperature: 0.4,
-          responseMimeType: 'application/json',
-          responseSchema: {
-            type: Type.OBJECT,
-            properties: {
-              reply: { type: Type.STRING },
-              suggestedDepartmentSlug: { type: Type.STRING },
-              isEmergency: { type: Type.BOOLEAN },
-            },
-            required: ['reply', 'suggestedDepartmentSlug', 'isEmergency'],
-          },
+          temperature: 0.45,
+          maxOutputTokens: 450,
         },
       });
-
-      parsed = extractJsonText(response?.text || '');
-      break;
+      rawText = String(response?.text || '').trim();
+      if (rawText) break;
     } catch (err) {
       lastError = err;
       const status = err?.status;
@@ -266,7 +333,7 @@ export async function runAiPatientChat({ messages = [] }) {
     }
   }
 
-  if (!parsed || !parsed.reply) {
+  if (!rawText) {
     throw new AppError(
       lastError?.message?.includes('API key')
         ? 'Gemini API authentication failed on server'
@@ -275,14 +342,27 @@ export async function runAiPatientChat({ messages = [] }) {
     );
   }
 
-  const matchedDept = departments.find(
-    (d) => d.slug.toLowerCase() === String(parsed.suggestedDepartmentSlug || '').toLowerCase()
-  );
+  let deptSlug = '';
+  let isEmergency = false;
+  const tagMatch = rawText.match(/\[\[DEPT:([a-z0-9-]+)\|EMERG:(true|false)\]\]/i);
+  if (tagMatch) {
+    deptSlug = tagMatch[1].toLowerCase();
+    isEmergency = tagMatch[2].toLowerCase() === 'true';
+  }
+
+  const cleanReply = rawText
+    .replace(/\[\[DEPT:[^\]]*\]\]/gi, '')
+    .trim();
+
+  const matchedDept =
+    deptSlug && deptSlug !== 'none'
+      ? departments.find((d) => d.slug.toLowerCase() === deptSlug) || null
+      : null;
 
   return {
-    reply: String(parsed.reply).trim(),
-    suggestedDepartment: matchedDept || null,
-    isEmergency: Boolean(parsed.isEmergency),
+    reply: cleanReply,
+    suggestedDepartment: matchedDept,
+    isEmergency,
     disclaimer: MEDICAL_DISCLAIMER,
   };
 }
