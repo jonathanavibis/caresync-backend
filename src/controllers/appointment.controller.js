@@ -1,14 +1,31 @@
 import mongoose from 'mongoose';
-import { Appointment, DoctorProfile, Payment, Review } from '../models/index.js';
+import { Appointment, DoctorProfile, Payment, Review, Slot } from '../models/index.js';
 import {
   cancelUnpaidBooking,
   createBookingAndCheckout,
 } from '../services/booking.service.js';
+import { calculateServerConsultationPrice } from '../services/membership.service.js';
 import { resolveClientOrigin } from '../services/stripe.service.js';
 import { AppError } from '../utils/AppError.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 
 const ALLOWED_ATTENDANCE = ['NotMarked', 'Present', 'No-Show'];
+
+export const getBookingPricePreview = asyncHandler(async (req, res) => {
+  const { slotId } = req.query;
+  if (!mongoose.Types.ObjectId.isValid(slotId)) {
+    throw new AppError('Invalid slot ID format', 400);
+  }
+  const slot = await Slot.findById(slotId).select('fee').lean();
+  if (!slot) {
+    throw new AppError('Consultation slot not found', 404);
+  }
+  const pricing = await calculateServerConsultationPrice(slot.fee, req.user);
+  res.status(200).json({
+    success: true,
+    pricing,
+  });
+});
 
 export const createAppointment = asyncHandler(async (req, res) => {
   const { slotId, symptoms } = req.body || {};
@@ -125,6 +142,10 @@ export const getAppointmentReceipt = asyncHandler(async (req, res) => {
       paymentStatus: payment.status,
       gatewayMethod: payment.gatewayMethod,
       amount: payment.amount,
+      originalFee: appointment.originalFee || payment.amount,
+      discountPercent: appointment.discountPercent || 0,
+      discountAmount: appointment.discountAmount || 0,
+      membershipPlanSnapshot: appointment.membershipPlanSnapshot || 'CareSync Basic',
       currency: payment.currency,
       paidAt: payment.paidAt,
       patient: {

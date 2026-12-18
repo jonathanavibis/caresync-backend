@@ -85,15 +85,27 @@ const userSchema = new mongoose.Schema(
         ref: 'DoctorProfile',
       },
     ],
-    subscription: {
+    membership: {
       plan: {
         type: String,
         enum: ['free', 'plus_monthly', 'family_annual'],
         default: 'free',
       },
+      planName: {
+        type: String,
+        default: 'CareSync Basic',
+      },
+      discountPercent: {
+        type: Number,
+        default: 0,
+      },
+      facilities: {
+        type: [String],
+        default: [],
+      },
       status: {
         type: String,
-        enum: ['inactive', 'active', 'cancelled'],
+        enum: ['inactive', 'active', 'expired', 'cancelled'],
         default: 'inactive',
       },
       stripeSessionId: { type: String, default: '' },

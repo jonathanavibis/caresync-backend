@@ -3,6 +3,7 @@ import {
   cancelPendingAppointment,
   createAppointment,
   getAppointmentReceipt,
+  getBookingPricePreview,
   getMyAppointments,
   getOperatorQueue,
   saveAppointmentPrescription,
@@ -16,6 +17,7 @@ const router = Router();
 router.use(requireAuth);
 
 // Patient endpoints
+router.get('/price-preview', requireRole('patient'), getBookingPricePreview);
 router.post('/', requireRole('patient'), createAppointment);
 router.get('/mine', requireRole('patient'), getMyAppointments);
 router.patch('/:id/cancel', requireRole('patient'), cancelPendingAppointment);

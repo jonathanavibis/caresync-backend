@@ -14,6 +14,7 @@ import {
   verifyGithubOAuthState,
   verifyGoogleCredential,
 } from '../services/auth.service.js';
+import { syncAndGetMembershipStatus } from '../services/membership.service.js';
 import { AppError } from '../utils/AppError.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 
@@ -283,6 +284,8 @@ export const logout = asyncHandler(async (_req, res) => {
 });
 
 export const getMe = asyncHandler(async (req, res) => {
+  await syncAndGetMembershipStatus(req.user);
+
   const doctorProfile =
     req.user.role === 'operator'
       ? await DoctorProfile.findOne({ user: req.user._id }).populate('department', 'name slug')

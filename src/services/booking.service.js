@@ -7,6 +7,7 @@ import {
   createStripeCheckoutSession,
   retrieveStripeSession,
 } from './stripe.service.js';
+import { calculateServerConsultationPrice } from './membership.service.js';
 
 export const HOLD_MINUTES = 15;
 
@@ -135,6 +136,8 @@ export async function createBookingAndCheckout({
     throw new AppError('This specialist is currently unavailable for booking', 400);
   }
 
+  const pricing = await calculateServerConsultationPrice(heldSlot.fee, patientUser);
+
   const bookingReference = generateBookingReference();
   const initialTxnId = `CS-PEND-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
 
@@ -149,7 +152,11 @@ export async function createBookingAndCheckout({
       slot: heldSlot._id,
       department: doctorProfile.department,
       mode: heldSlot.mode,
-      feeSnapshot: heldSlot.fee,
+      originalFee: pricing.originalFee,
+      discountPercent: pricing.discountPercent,
+      discountAmount: pricing.discountAmount,
+      membershipPlanSnapshot: pricing.membershipPlanName,
+      feeSnapshot: pricing.finalFee,
       symptoms: String(symptoms).trim(),
       patientHistorySnapshot: patientUser.medicalHistory || '',
       status: 'Pending',
@@ -161,7 +168,7 @@ export async function createBookingAndCheckout({
       patient: patientUser._id,
       doctor: doctorProfile._id,
       transactionId: initialTxnId,
-      amount: heldSlot.fee,
+      amount: pricing.finalFee,
       currency: 'BDT',
       status: 'Unpaid',
       gatewayMethod: 'Stripe',
@@ -270,9 +277,14 @@ export async function retryCheckoutForPendingAppointment({
     throw new AppError('Slot or specialist details are no longer available', 404);
   }
 
-  // Always recompute fee on the server from DB
-  appointment.feeSnapshot = slot.fee;
-  payment.amount = slot.fee;
+  // Always recompute fee & active membership discount on the server from DB
+  const pricing = await calculateServerConsultationPrice(slot.fee, patientUser);
+  appointment.originalFee = pricing.originalFee;
+  appointment.discountPercent = pricing.discountPercent;
+  appointment.discountAmount = pricing.discountAmount;
+  appointment.membershipPlanSnapshot = pricing.membershipPlanName;
+  appointment.feeSnapshot = pricing.finalFee;
+  payment.amount = pricing.finalFee;
   await appointment.save();
 
   const session = await createStripeCheckoutSession({

@@ -43,6 +43,26 @@ const appointmentSchema = new mongoose.Schema(
       enum: ['In-Person', 'Online'],
       required: true,
     },
+    originalFee: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
+    discountPercent: {
+      type: Number,
+      default: 0,
+      min: 0,
+      max: 100,
+    },
+    discountAmount: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
+    membershipPlanSnapshot: {
+      type: String,
+      default: 'CareSync Basic',
+    },
     feeSnapshot: {
       type: Number,
       required: true,
