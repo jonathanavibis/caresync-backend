@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 import { Department, DoctorProfile, User } from '../models/index.js';
 import { sanitizeUser } from '../services/auth.service.js';
 import { uploadImageToImgbb } from '../services/imgbb.service.js';
@@ -204,5 +205,62 @@ export const submitOperatorApplication = asyncHandler(async (req, res) => {
         ? 'Doctor profile updated successfully'
         : 'Operator verification application submitted for admin review',
     doctorProfile,
+  });
+});
+
+export const toggleWishlistDoctor = asyncHandler(async (req, res) => {
+  const { doctorId } = req.params;
+  if (!mongoose.Types.ObjectId.isValid(doctorId)) {
+    throw new AppError('Invalid doctor ID format', 400);
+  }
+
+  const doctor = await DoctorProfile.findOne({
+    _id: doctorId,
+    verificationStatus: 'Verified',
+  }).select('_id');
+
+  if (!doctor) {
+    throw new AppError('Verified specialist not found', 404);
+  }
+
+  const user = await User.findById(req.user._id);
+  const existingIndex = (user.wishlist || []).findIndex(
+    (id) => id.toString() === doctorId
+  );
+
+  let saved = false;
+  if (existingIndex >= 0) {
+    user.wishlist.splice(existingIndex, 1);
+    saved = false;
+  } else {
+    user.wishlist.push(doctor._id);
+    saved = true;
+  }
+
+  await user.save();
+
+  res.status(200).json({
+    success: true,
+    saved,
+    message: saved ? 'Doctor saved to your wishlist' : 'Doctor removed from wishlist',
+    wishlist: user.wishlist,
+  });
+});
+
+export const getMyWishlist = asyncHandler(async (req, res) => {
+  const user = await User.findById(req.user._id).select('wishlist').lean();
+  const ids = user?.wishlist || [];
+
+  const doctors =
+    ids.length > 0
+      ? await DoctorProfile.find({ _id: { $in: ids }, verificationStatus: 'Verified' })
+          .populate('user', 'name avatarUrl')
+          .populate('department', 'name slug icon')
+          .lean()
+      : [];
+
+  res.status(200).json({
+    success: true,
+    doctors,
   });
 });
