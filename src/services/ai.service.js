@@ -1,6 +1,6 @@
 import { GoogleGenAI, Type } from '@google/genai';
 import { env } from '../config/env.js';
-import { Department, DoctorProfile } from '../models/index.js';
+import { AiConversation, Department, DoctorProfile } from '../models/index.js';
 import { AppError } from '../utils/AppError.js';
 
 let aiClient = null;
@@ -92,7 +92,13 @@ function extractJsonText(rawText) {
 /**
  * Runs server-side Gemini triage and pairs guidance with real verified CareSync doctors from MongoDB.
  */
-export async function runAiSymptomTriage({ symptoms, age = '', duration = '', mode = '' }) {
+export async function runAiSymptomTriage({
+  symptoms,
+  age = '',
+  duration = '',
+  mode = '',
+  userId = null,
+}) {
   if (!symptoms || String(symptoms).trim().length < 5) {
     throw new AppError('Please describe your symptoms in at least a few words.', 400);
   }
@@ -224,7 +230,7 @@ export async function runAiSymptomTriage({ symptoms, age = '', duration = '', mo
       .lean();
   }
 
-  return {
+  const triageResult = {
     urgencyLevel: ['Self-Care', 'Routine', 'Urgent', 'Emergency'].includes(parsed?.urgencyLevel)
       ? parsed.urgencyLevel
       : 'Routine',
@@ -238,12 +244,30 @@ export async function runAiSymptomTriage({ symptoms, age = '', duration = '', mo
     suggestedDoctors,
     disclaimer: MEDICAL_DISCLAIMER,
   };
+
+  // Persist AI triage record in MongoDB
+  await AiConversation.create({
+    user: userId || null,
+    type: 'triage',
+    inputText: String(symptoms).trim().slice(0, 2000),
+    aiReply: triageResult.triageSummary,
+    urgencyLevel: triageResult.urgencyLevel,
+    isEmergency: triageResult.isEmergency,
+    recommendedDepartment: matchedDept._id,
+    suggestedDoctors: suggestedDoctors.map((d) => d._id),
+  }).catch(() => {});
+
+  return triageResult;
 }
 
 /**
  * Runs a fast, moderated multi-turn conversational patient chat powered by Gemini AI.
  */
-export async function runAiPatientChat({ messages = [] }) {
+export async function runAiPatientChat({
+  messages = [],
+  userId = null,
+  sessionKey = '',
+}) {
   if (!Array.isArray(messages) || messages.length === 0) {
     throw new AppError('At least one message is required to chat.', 400);
   }
@@ -362,10 +386,32 @@ export async function runAiPatientChat({ messages = [] }) {
       ? departments.find((d) => d.slug.toLowerCase() === deptSlug) || null
       : null;
 
-  return {
+  const chatResult = {
     reply: String(parsed.reply).trim(),
     suggestedDepartment: matchedDept,
     isEmergency: Boolean(parsed.isEmergency),
     disclaimer: MEDICAL_DISCLAIMER,
   };
+
+  // Persist multi-turn AI chat conversation in MongoDB
+  const historyToSave = [
+    ...sanitizedTurns.map((t) => ({
+      role: t.role === 'model' ? 'assistant' : 'user',
+      content: t.parts[0].text,
+    })),
+    { role: 'assistant', content: chatResult.reply },
+  ];
+
+  await AiConversation.create({
+    user: userId || null,
+    type: 'chat',
+    sessionKey: String(sessionKey || '').trim().slice(0, 80),
+    inputText: latestUserText.slice(0, 2000),
+    messages: historyToSave,
+    aiReply: chatResult.reply,
+    isEmergency: chatResult.isEmergency,
+    recommendedDepartment: matchedDept?._id || null,
+  }).catch(() => {});
+
+  return chatResult;
 }

@@ -1,5 +1,6 @@
 import mongoose from 'mongoose';
 import {
+  AiConversation,
   Appointment,
   Department,
   DoctorProfile,
@@ -453,5 +454,19 @@ export const updateAdminTicketStatus = asyncHandler(async (req, res) => {
     success: true,
     message: `Ticket ${ticket.ticketRef} marked ${status}`,
     ticket,
+  });
+});
+
+export const listAdminAiLogs = asyncHandler(async (_req, res) => {
+  const logs = await AiConversation.find()
+    .populate('user', 'name email role')
+    .populate('recommendedDepartment', 'name slug')
+    .sort({ createdAt: -1 })
+    .limit(100)
+    .lean();
+
+  res.status(200).json({
+    success: true,
+    logs,
   });
 });

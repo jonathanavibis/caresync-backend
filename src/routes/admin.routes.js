@@ -2,6 +2,7 @@ import { Router } from 'express';
 import {
   createAdminDepartment,
   getAdminOverview,
+  listAdminAiLogs,
   listAdminBookings,
   listAdminDepartments,
   listAdminDoctors,
@@ -41,5 +42,7 @@ router.patch('/payments/:id/refund', markPaymentRefunded);
 
 router.get('/tickets', listAdminTickets);
 router.patch('/tickets/:id', updateAdminTicketStatus);
+
+router.get('/ai-logs', listAdminAiLogs);
 
 export default router;

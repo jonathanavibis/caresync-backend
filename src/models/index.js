@@ -6,3 +6,4 @@ export { Appointment } from './Appointment.model.js';
 export { Payment } from './Payment.model.js';
 export { Review } from './Review.model.js';
 export { Ticket } from './Ticket.model.js';
+export { AiConversation } from './AiConversation.model.js';

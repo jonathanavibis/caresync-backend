@@ -9,6 +9,7 @@ export const triageSymptoms = asyncHandler(async (req, res) => {
     age,
     duration,
     mode,
+    userId: req.user?._id || null,
   });
 
   res.status(200).json({
@@ -18,9 +19,13 @@ export const triageSymptoms = asyncHandler(async (req, res) => {
 });
 
 export const chatWithAssistant = asyncHandler(async (req, res) => {
-  const { messages } = req.body || {};
+  const { messages, sessionKey = '' } = req.body || {};
 
-  const result = await runAiPatientChat({ messages });
+  const result = await runAiPatientChat({
+    messages,
+    userId: req.user?._id || null,
+    sessionKey,
+  });
 
   res.status(200).json({
     success: true,
