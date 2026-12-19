@@ -5,7 +5,7 @@ Express + Mongoose + MongoDB Atlas backend API for the **CareSync** doctor booki
 ## Live Links
 - **Backend API:** https://caresync-backend-one.vercel.app
 - **Health Check:** https://caresync-backend-one.vercel.app/api/health
-- **Frontend App:** https://caresync-liveside.vercel.app
+- **Frontend App:** https://caresync-clinics.vercel.app
 - **Frontend Repo:** https://github.com/jonathanavibis/caresync-liveside
 
 ## Stack & Security

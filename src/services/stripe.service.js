@@ -27,7 +27,7 @@ export function resolveClientOrigin(req) {
   if (forwardedHost && !forwardedHost.includes('caresync-backend')) {
     return `${forwardedProto}://${forwardedHost}`.replace(/\/+$/, '');
   }
-  return (env.clientUrls[0] || 'https://caresync-liveside.vercel.app').replace(/\/+$/, '');
+  return (env.clientUrls[0] || 'https://caresync-clinics.vercel.app').replace(/\/+$/, '');
 }
 
 /**

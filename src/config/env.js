@@ -4,6 +4,7 @@ dotenv.config();
 
 const DEFAULT_ORIGINS = [
   'http://localhost:3000',
+  'https://caresync-clinics.vercel.app',
   'https://caresync-liveside.vercel.app',
 ];
 
@@ -21,7 +22,7 @@ export function isAllowedClientOrigin(origin) {
   if (!origin) return true;
   const normalized = origin.replace(/\/+$/, '');
   if (env.clientUrls.includes(normalized)) return true;
-  if (/^https:\/\/caresync-liveside(-[a-z0-9-]+)?\.vercel\.app$/i.test(normalized)) {
+  if (/^https:\/\/caresync-(clinics|liveside)(-[a-z0-9-]+)?\.vercel\.app$/i.test(normalized)) {
     return true;
   }
   return false;

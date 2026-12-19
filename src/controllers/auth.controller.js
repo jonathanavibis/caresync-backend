@@ -37,7 +37,7 @@ function getPrimaryClientOrigin(req) {
     if (isAllowedClientOrigin(candidate)) return candidate;
   }
   return env.isProd
-    ? 'https://caresync-liveside.vercel.app'
+    ? 'https://caresync-clinics.vercel.app'
     : (env.clientUrls[0] || 'http://localhost:3000').replace(/\/+$/, '');
 }
 
